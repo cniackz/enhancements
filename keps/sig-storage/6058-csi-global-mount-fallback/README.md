@@ -357,13 +357,16 @@ from reconstruction, and a fallback in two CSI call sites:
 5. `csi_util.go`: new helper `findGlobalMountDataFromPodMount(host, mountPath)`
    that asks the mount table which global mount the pod-local mount belongs to.
    `NodePublishVolume` publishes the staged volume into the pod directory, which
-   drivers implement as a bind mount from the staging path, so
-   `GetReliableMountRefs` on `<mountPath>/mount` returns it, and the data
-   directory is its parent. A driver that publishes some other way leaves no
-   reference, and the fallback declines rather than guessing. A reference is accepted when it is named
-   `globalmount` and the `vol_data.json` beside it names both a driver and a
-   volume handle. References that fail either check are logged at V(4) and
-   skipped; "no global mount is bind mounted here" is propagated up.
+   drivers implement as a bind mount from the staging path, or from a directory
+   directly under it when they stage there, as ceph-csi RBD does with
+   `globalmount/<volID>`. Either way `GetReliableMountRefs` on
+   `<mountPath>/mount` returns that mount, and the data directory is the one
+   holding `globalmount`. A driver that publishes some other way leaves no
+   reference, and the fallback declines rather than guessing. A reference is
+   accepted when it is named `globalmount` or sits directly under a directory
+   named `globalmount`, and the `vol_data.json` in the data directory names both
+   a driver and a volume handle. References that fail either check are logged
+   at V(4) and skipped; "no global mount is bind mounted here" is propagated up.
 
    Matching on the directory name instead of the mount table is not sound where
    both are available. `Spec.Name()` is the
@@ -422,8 +425,9 @@ an unrelated staged PersistentVolume is not paired with it; a pod mount with no
 mount references, and a reference whose `vol_data.json` is unreadable or names
 no driver, are reported rather than guessed at; a global file with no
 `specVolID` is named from the pod directory, and one naming a different volume
-is refused; and `NewUnmounter` recovers the driver and handle on the same
-terms.
+is refused; a bind mount from directly under `globalmount`, the ceph-csi RBD
+layout, is followed to the same global file; and `NewUnmounter` recovers the
+driver and handle on the same terms.
 
 Both fallbacks were exercised end to end on a kind cluster running a kubelet
 built from this branch, confirming the rescued volume reaches `UnmountDevice`
@@ -765,6 +769,9 @@ gate and report the bug.
 - 2026-09-16: Brought raw block volumes and the node e2e tests into alpha per
   SIG Storage review, and recorded the missing `NodeUnpublishVolume` after a
   reboot as a known alpha gap.
+- 2026-10-06: The pod-local fallback also accepts a mount reference directly
+  under `globalmount`, the layout ceph-csi RBD publishes from, after discussion
+  on the implementation PR.
 
 ## Drawbacks
 
